@@ -12,6 +12,7 @@ interface UploadOptions {
   quality: string
   isPublic: boolean
   isPublish: boolean
+  invitationToken?: string
   duration?: number
   onProgress?: (progress: number) => void
 }
@@ -40,7 +41,11 @@ function putBlob(url: string, blob: Blob, contentType: string, onProgress?: (loa
 export function useVideoUpload() {
   const { apiFetch } = useApi()
 
-  async function upload(options: UploadOptions): Promise<Video> {
+  async function upload(options: UploadOptions): Promise<Pick<Video, 'id' | 'title'>> {
+    const request: typeof apiFetch = (path, requestOptions = {}) => apiFetch(path, {
+      ...requestOptions,
+      ...(options.invitationToken ? { headers: { 'X-Recording-Token': options.invitationToken } } : {})
+    })
     const contentType = getVideoMimeType({ name: options.fileName, type: options.blob.type }) || 'video/webm'
     const defaultTitle = options.fileName.replace(/\.[^.]+$/, '').trim().slice(0, 160) || 'soon-recording'
     const preview = await inspectVideoBlob(options.blob)
@@ -51,7 +56,7 @@ export function useVideoUpload() {
 
     try {
       if (options.blob.size > MULTIPART_THRESHOLD) {
-        const started = await apiFetch<{ fileId: string; uploadId: string }>('uploads/multipart/start', {
+        const started = await request<{ fileId: string; uploadId: string }>('uploads/multipart/start', {
           method: 'POST',
           body: { contentType, fileName: options.fileName, size: options.blob.size }
         })
@@ -73,7 +78,7 @@ export function useVideoUpload() {
             const index = nextPart++
             const partNumber = index + 1
             try {
-              const signed = await apiFetch<{ url: string }>('uploads/multipart/part-url', {
+              const signed = await request<{ url: string }>('uploads/multipart/part-url', {
                 method: 'POST',
                 body: { fileId, uploadId, partNumber }
               })
@@ -100,13 +105,13 @@ export function useVideoUpload() {
         )
         const failedPart = partResults.find(result => result.status === 'rejected')
         if (failedPart?.status === 'rejected') throw failedPart.reason
-        await apiFetch('uploads/multipart/complete', {
+        await request('uploads/multipart/complete', {
           method: 'POST',
           body: { fileId, uploadId, parts }
         })
         uploadId = ''
       } else {
-        const signed = await apiFetch<{ fileId: string; uploadUrl: string }>('uploads/sign', {
+        const signed = await request<{ fileId: string; uploadUrl: string }>('uploads/sign', {
           method: 'POST',
           body: { contentType, fileName: options.fileName, size: options.blob.size }
         })
@@ -118,7 +123,7 @@ export function useVideoUpload() {
 
       if (preview.thumbnail) {
         try {
-          const signed = await apiFetch<{ fileId: string; uploadUrl: string }>('uploads/sign', {
+          const signed = await request<{ fileId: string; uploadUrl: string }>('uploads/sign', {
             method: 'POST',
             body: { contentType: 'image/jpeg', fileName: 'thumbnail.jpg', size: preview.thumbnail.size }
           })
@@ -127,15 +132,17 @@ export function useVideoUpload() {
         } catch (error) {
           console.warn('Video thumbnail upload failed; continuing without a thumbnail', error)
           if (thumbnailFileId) {
-            await apiFetch('uploads/abort', { method: 'POST', body: { fileId: thumbnailFileId } }).catch(() => undefined)
+            await request('uploads/abort', { method: 'POST', body: { fileId: thumbnailFileId } }).catch(() => undefined)
             thumbnailFileId = ''
           }
         }
       }
 
       metadataWriteAttempted = true
-      const saved = await apiFetch<{ video: Video }>('videos', {
+      // An invited submission is idempotent for this file, so a lost response can be retried safely.
+      const saved = await request<{ video: Pick<Video, 'id' | 'title'> }>('videos', {
         method: 'POST',
+        ...(options.invitationToken ? { retry: 1 } : {}),
         body: {
           fileId,
           thumbnailFileId: thumbnailFileId || undefined,
@@ -155,13 +162,13 @@ export function useVideoUpload() {
       // ponytail: preserve objects after uncertain D1 outcomes to avoid broken rows; reconcile orphaned R2 keys if needed.
       const metadataMayExist = metadataWriteAttempted && (statusCode === null || statusCode >= 500)
       if (fileId && !metadataMayExist) {
-        await apiFetch('uploads/abort', {
+        await request('uploads/abort', {
           method: 'POST',
           body: { fileId, ...(uploadId ? { uploadId } : {}) }
         }).catch(() => undefined)
       }
       if (thumbnailFileId && !metadataMayExist) {
-        await apiFetch('uploads/abort', { method: 'POST', body: { fileId: thumbnailFileId } }).catch(() => undefined)
+        await request('uploads/abort', { method: 'POST', body: { fileId: thumbnailFileId } }).catch(() => undefined)
       }
       throw error
     }

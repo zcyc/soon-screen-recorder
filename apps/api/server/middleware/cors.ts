@@ -9,7 +9,7 @@ export default defineEventHandler((event) => {
     setHeader(event, 'Access-Control-Allow-Origin', origin)
     setHeader(event, 'Vary', 'Origin')
     setHeader(event, 'Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS')
-    setHeader(event, 'Access-Control-Allow-Headers', 'Authorization, Content-Type')
+    setHeader(event, 'Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Recording-Token, Range')
     setHeader(event, 'Access-Control-Max-Age', 86400)
   }
 

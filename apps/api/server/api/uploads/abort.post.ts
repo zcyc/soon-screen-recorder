@@ -1,6 +1,7 @@
+import { getUploadPrincipal } from '../../utils/invitations'
 import { AbortMultipartUploadCommand, DeleteObjectCommand } from '@aws-sdk/client-s3'
 import { defineEventHandler, createError } from 'h3'
-import { getCurrentUser, getEnv, readObjectBody } from '../../utils/cloudflare'
+import { getEnv, readObjectBody } from '../../utils/cloudflare'
 import { getR2Client } from '../../utils/r2'
 
 function isMissingMultipartUpload(cause: unknown) {
@@ -10,7 +11,7 @@ function isMissingMultipartUpload(cause: unknown) {
 }
 
 export default defineEventHandler(async (event) => {
-  const user = await getCurrentUser(event)
+  const user = await getUploadPrincipal(event)
   const env = getEnv(event)
   const body = await readObjectBody(event)
   const fileId = typeof body.fileId === 'string' ? body.fileId : ''

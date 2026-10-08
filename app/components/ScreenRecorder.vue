@@ -1,35 +1,6 @@
 <script setup lang="ts">
 import { recordingConfig } from '~/utils/config'
 
-interface SubtitleSegment {
-  start: number
-  end: number
-  text: string
-}
-
-interface SpeechAlternative { transcript: string; confidence?: number }
-interface SpeechResult { 0: SpeechAlternative; isFinal: boolean }
-interface SpeechResultEvent extends Event {
-  resultIndex: number
-  results: { length: number; [index: number]: SpeechResult }
-}
-interface SpeechRecognitionLike {
-  lang: string
-  continuous: boolean
-  interimResults: boolean
-  maxAlternatives: number
-  onresult: ((event: SpeechResultEvent) => void) | null
-  onerror: ((event: Event) => void) | null
-  onend: (() => void) | null
-  start(): void
-  stop(): void
-}
-interface SpeechRecognitionErrorEvent extends Event { error: string }
-type SpeechRecognitionConstructor = new () => SpeechRecognitionLike
-type SpeechWindow = Window & {
-  SpeechRecognition?: SpeechRecognitionConstructor
-  webkitSpeechRecognition?: SpeechRecognitionConstructor
-}
 type PictureInPictureVideo = HTMLVideoElement & {
   webkitPresentationMode?: string
   webkitSetPresentationMode?: (mode: 'inline' | 'picture-in-picture') => void
@@ -38,6 +9,7 @@ type PictureInPictureVideo = HTMLVideoElement & {
 
 const { t } = useI18n()
 const user = useCurrentUser()
+const props = defineProps<{ invitationToken?: string; invitationTitle?: string }>()
 const emit = defineEmits<{ uploaded: [] }>()
 const runtime = useRuntimeConfig()
 const { upload } = useVideoUpload()
@@ -57,7 +29,7 @@ const includeCamera = ref(false)
 const includeSystemAudio = ref(true)
 const source = ref<'screen' | 'camera'>('screen')
 const quality = ref<'720p' | '1080p'>('720p')
-const title = ref('')
+const title = ref(props.invitationTitle || '')
 const isPublic = ref(false)
 const seconds = ref(0)
 const error = ref('')
@@ -68,21 +40,13 @@ const resultBlob = shallowRef<Blob | null>(null)
 const canRecordMedia = ref(false)
 const canCaptureScreen = ref(false)
 const canCaptureCamera = ref(false)
-const recognitionSupported = ref(false)
-const subtitleEnabled = ref(false)
-const subtitleLanguage = ref('zh-CN')
-const subtitleListening = ref(false)
-const subtitleError = ref('')
-const subtitleText = ref('')
-const subtitleSegments = ref<SubtitleSegment[]>([])
 
 let mediaRecorder: MediaRecorder | null = null
 let activeStreams: MediaStream[] = []
 let chunks: BlobPart[] = []
 let timer: ReturnType<typeof setInterval> | undefined
-let speechRestartTimer: ReturnType<typeof setTimeout> | undefined
-let recognition: SpeechRecognitionLike | null = null
-let drawFrame = 0
+let drawTimer: ReturnType<typeof setInterval> | undefined
+let audioContext: AudioContext | null = null
 let previewPlayers: HTMLVideoElement[] = []
 let disposed = false
 let recordingStartedAt: number | null = null
@@ -103,11 +67,9 @@ const supportMessage = computed(() => {
 
 onMounted(() => {
   const devices = navigator.mediaDevices
-  const speech = window as SpeechWindow
   canRecordMedia.value = Boolean(devices && typeof MediaRecorder !== 'undefined')
   canCaptureScreen.value = Boolean(devices?.getDisplayMedia)
   canCaptureCamera.value = Boolean(devices?.getUserMedia)
-  recognitionSupported.value = Boolean(speech.SpeechRecognition || speech.webkitSpeechRecognition)
 })
 
 function syncPictureInPictureState() {
@@ -196,6 +158,7 @@ async function getCaptureStream() {
       audio: includeSystemAudio.value
     })
     activeStreams.push(screen)
+    if (disposed) throw new Error(t.value.recording.startFailed)
     if (includeSystemAudio.value && screen.getAudioTracks().length === 0) {
       captureWarnings.value.push(t.value.devices.systemAudioUnavailable)
     }
@@ -213,13 +176,25 @@ async function getCaptureStream() {
       audio: source.value === 'camera' && includeMicrophone.value
     })
     activeStreams.push(cameraStream)
+    if (disposed) throw new Error(t.value.recording.startFailed)
   }
   if (source.value === 'screen' && includeMicrophone.value) {
     activeStreams.push(await navigator.mediaDevices.getUserMedia({ audio: true }))
   }
 
   const videoStreams = activeStreams.filter(stream => stream.getVideoTracks().length)
-  const audioTracks = activeStreams.flatMap(stream => stream.getAudioTracks())
+  let audioTracks = activeStreams.flatMap(stream => stream.getAudioTracks())
+  if (audioTracks.length > 1) {
+    audioContext = new AudioContext()
+    const destination = audioContext.createMediaStreamDestination()
+    // MediaRecorder receives one track containing both system audio and microphone.
+    for (const track of audioTracks) {
+      audioContext.createMediaStreamSource(new MediaStream([track])).connect(destination)
+    }
+    await audioContext.resume()
+    activeStreams.push(destination.stream)
+    audioTracks = destination.stream.getAudioTracks()
+  }
   if (videoStreams.length <= 1) {
     return {
       stream: new MediaStream([...videoStreams.flatMap(stream => stream.getVideoTracks()), ...audioTracks]),
@@ -228,17 +203,16 @@ async function getCaptureStream() {
   }
 
   if (typeof HTMLCanvasElement.prototype.captureStream !== 'function') {
-    captureWarnings.value.push(t.value.devices.cameraUnavailable)
-    return {
-      stream: new MediaStream([...videoStreams[0]!.getVideoTracks(), ...audioTracks]),
-      cameraStream
-    }
+    throw new Error(t.value.devices.cameraUnavailable)
   }
 
   const canvas = document.createElement('canvas')
   const screenSettings = videoStreams[0]!.getVideoTracks()[0]!.getSettings()
-  canvas.width = Math.max(640, screenSettings.width || resolution().width)
-  canvas.height = Math.max(360, screenSettings.height || resolution().height)
+  const width = screenSettings.width || resolution().width
+  const height = screenSettings.height || resolution().height
+  const scale = Math.min(1, resolution().width / width, resolution().height / height)
+  canvas.width = Math.max(2, Math.round(width * scale / 2) * 2)
+  canvas.height = Math.max(2, Math.round(height * scale / 2) * 2)
   const context = canvas.getContext('2d')
   if (!context) throw new Error(t.value.devices.cameraUnavailable)
   const players = videoStreams.map(stream => {
@@ -261,9 +235,10 @@ async function getCaptureStream() {
       const inset = Math.round(canvas.width * 0.025)
       context.drawImage(players[1], canvas.width - width - inset, canvas.height - height - inset, width, height)
     }
-    drawFrame = requestAnimationFrame(draw)
   }
   draw()
+  // ponytail: background tabs may throttle timers; full-rate background composition needs a native capture pipeline.
+  drawTimer = setInterval(draw, 1000 / 30)
   const composite = canvas.captureStream(30)
   activeStreams.push(composite)
   return { stream: new MediaStream([...composite.getVideoTracks(), ...audioTracks]), cameraStream }
@@ -275,15 +250,14 @@ async function startRecording() {
   error.value = ''
   status.value = ''
   captureWarnings.value = []
-  subtitleError.value = ''
   clearRecordingResult()
-  subtitleSegments.value = []
-  subtitleText.value = ''
 
   try {
     // getDisplayMedia must stay in the direct user-gesture call chain.
     const { stream, cameraStream } = await getCaptureStream()
+    if (disposed) throw new Error(t.value.recording.startFailed)
     await attachCameraPreview(cameraStream)
+    if (disposed) throw new Error(t.value.recording.startFailed)
     if (activeStreams.some(active => active.getVideoTracks().some(track => track.readyState !== 'live'))) {
       throw new Error(t.value.recording.startFailed)
     }
@@ -316,13 +290,13 @@ async function startRecording() {
       if (updateRecordingTime() >= maxDuration.value) stopRecording()
     }, 1000)
     await nextTick()
-    if (preview.value && source.value === 'screen') {
+    if (preview.value) {
       preview.value.srcObject = stream
       await preview.value.play().catch(() => undefined)
     }
-    if (subtitleEnabled.value) startSpeechRecognition()
   } catch (cause) {
-    stopTracks()
+    if (!disposed) console.error('Recording start failed', cause)
+    stopRecording()
     error.value = cause instanceof Error ? cause.message : t.value.permissions.screenDenied
   } finally {
     starting.value = false
@@ -342,14 +316,12 @@ function pauseRecording() {
     paused.value = true
     pausedAt = performance.now()
     updateRecordingTime()
-    stopSpeechRecognition()
   } else if (mediaRecorder.state === 'paused') {
     mediaRecorder.resume()
     if (pausedAt !== null) totalPausedMs += performance.now() - pausedAt
     pausedAt = null
     paused.value = false
     updateRecordingTime()
-    if (subtitleEnabled.value) startSpeechRecognition()
   }
 }
 
@@ -362,17 +334,18 @@ function stopRecording() {
   recordingStartedAt = null
   pausedAt = null
   totalPausedMs = 0
-  stopSpeechRecognition()
-  if (mediaRecorder) {
+  if (mediaRecorder && mediaRecorder.state !== 'inactive') {
     finishing.value = true
-    if (mediaRecorder.state !== 'inactive') mediaRecorder.stop()
+    mediaRecorder.stop()
   }
   stopTracks()
 }
 
 function stopTracks() {
-  if (drawFrame) cancelAnimationFrame(drawFrame)
-  drawFrame = 0
+  if (drawTimer) clearInterval(drawTimer)
+  drawTimer = undefined
+  if (audioContext) void audioContext.close().catch(() => undefined)
+  audioContext = null
   const pipVideo = pictureInPicturePreview.value as PictureInPictureVideo | null
   if (pipVideo && document.pictureInPictureElement === pipVideo) {
     void document.exitPictureInPicture().catch(() => undefined)
@@ -411,7 +384,7 @@ function finishRecording() {
 }
 
 async function saveRecording() {
-  if (!resultBlob.value || !user.value || uploading.value) return
+  if (!resultBlob.value || (!user.value && !props.invitationToken) || uploading.value) return
   const blob = resultBlob.value
   const extension = blob.type.includes('mp4') ? 'mp4' : 'webm'
   const fileName = `${(title.value.trim() || 'soon-recording').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 100)}.${extension}`
@@ -421,6 +394,7 @@ async function saveRecording() {
     const saved = await upload({
       blob,
       fileName,
+      invitationToken: props.invitationToken,
       title: title.value,
       quality: quality.value,
       duration: seconds.value,
@@ -447,126 +421,9 @@ function downloadRecording() {
   link.click()
 }
 
-function startSpeechRecognition() {
-  if (!subtitleEnabled.value || !recording.value || paused.value) return
-  if (!includeMicrophone.value) {
-    subtitleError.value = t.value.subtitles.microphoneRequiredForSubtitles
-    return
-  }
-  const speechWindow = window as SpeechWindow
-  const Constructor = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition
-  if (!Constructor) {
-    recognitionSupported.value = false
-    return
-  }
-
-  try {
-    const next = new Constructor()
-    recognition = next
-    let restartAllowed = true
-    next.continuous = true
-    next.interimResults = true
-    next.maxAlternatives = 1
-    next.lang = subtitleLanguage.value
-    next.onresult = (event) => {
-      let interim = ''
-      for (let index = event.resultIndex; index < event.results.length; index += 1) {
-        const result = event.results[index]!
-        const text = result[0].transcript.trim()
-        if (!text) continue
-        if (result.isFinal) {
-          const end = seconds.value
-          const start = Math.max(0, end - Math.min(5, Math.max(1, text.length * 0.1)))
-          subtitleSegments.value.push({ start, end: Math.max(end, start + 0.5), text })
-          subtitleText.value = ''
-        } else {
-          interim += text
-        }
-      }
-      if (interim) subtitleText.value = interim
-    }
-    next.onerror = (event) => {
-      subtitleError.value = t.value.subtitles.recognitionStartFailed
-      subtitleListening.value = false
-      const reason = (event as SpeechRecognitionErrorEvent).error
-      if (reason === 'not-allowed' || reason === 'service-not-allowed' || reason === 'audio-capture') {
-        restartAllowed = false
-      }
-    }
-    next.onend = () => {
-      subtitleListening.value = false
-      if (recognition === next) recognition = null
-      if (restartAllowed && recording.value && !paused.value && subtitleEnabled.value && !disposed) {
-        if (speechRestartTimer) clearTimeout(speechRestartTimer)
-        speechRestartTimer = setTimeout(startSpeechRecognition, 500)
-      }
-    }
-    next.start()
-    subtitleListening.value = true
-    subtitleError.value = ''
-  } catch {
-    recognition = null
-    subtitleListening.value = false
-    subtitleError.value = t.value.subtitles.recognitionStartFailed
-  }
-}
-
-function stopSpeechRecognition() {
-  if (speechRestartTimer) clearTimeout(speechRestartTimer)
-  speechRestartTimer = undefined
-  const current = recognition
-  recognition = null
-  subtitleListening.value = false
-  if (current) {
-    current.onresult = null
-    current.onerror = null
-    current.onend = null
-    try { current.stop() } catch { /* Browser may already have stopped it. */ }
-  }
-}
-
-function formatSubtitleTime(value: number, separator: ',' | '.') {
-  const totalMs = Math.max(0, Math.floor(value * 1000))
-  const hours = Math.floor(totalMs / 3_600_000)
-  const minutes = Math.floor((totalMs % 3_600_000) / 60_000)
-  const secondsPart = Math.floor((totalMs % 60_000) / 1000)
-  const ms = totalMs % 1000
-  return `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}:${String(secondsPart).padStart(2, '0')}${separator}${String(ms).padStart(3, '0')}`
-}
-
-function exportSubtitles(format: 'srt' | 'vtt') {
-  if (!subtitleSegments.value.length) {
-    error.value = t.value.subtitles.noSubtitlesToExport
-    return
-  }
-  const separator = format === 'srt' ? ',' : '.'
-  const entries = subtitleSegments.value.map((segment, index) => {
-    const start = formatSubtitleTime(segment.start, separator)
-    const end = formatSubtitleTime(segment.end, separator)
-    return `${index + 1}\n${start} --> ${end}\n${segment.text}`
-  }).join('\n\n')
-  const content = format === 'vtt' ? `WEBVTT\n\n${entries}\n` : `${entries}\n`
-  const url = URL.createObjectURL(new Blob([content], { type: 'text/plain;charset=utf-8' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `${(title.value.trim() || 'soon-recording').replace(/[\\/:*?"<>|]+/g, '-')}.${format}`
-  link.click()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-}
-
-watch(subtitleEnabled, (enabled) => {
-  if (!enabled) {
-    subtitleError.value = ''
-    stopSpeechRecognition()
-  } else if (recording.value) {
-    startSpeechRecognition()
-  }
-})
-
 onBeforeUnmount(() => {
   disposed = true
   if (timer) clearInterval(timer)
-  stopSpeechRecognition()
   if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop()
   stopTracks()
   if (resultUrl.value) URL.revokeObjectURL(resultUrl.value)
@@ -584,7 +441,7 @@ onBeforeUnmount(() => {
 
     <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div class="space-y-4">
-        <video v-if="recording && source === 'screen'" ref="preview" autoplay muted playsinline class="aspect-video w-full rounded-lg bg-black" />
+        <video v-if="recording" ref="preview" autoplay muted playsinline class="aspect-video w-full rounded-lg bg-black" />
         <video v-else-if="resultUrl" :src="resultUrl" controls playsinline class="aspect-video w-full rounded-lg bg-black" />
         <div v-else class="flex aspect-video items-center justify-center rounded-lg bg-elevated text-center text-muted">
           {{ t.recording.previewPlaceholder }}
@@ -598,19 +455,6 @@ onBeforeUnmount(() => {
         <UAlert v-if="supportMessage" color="warning" variant="soft" :title="supportMessage" />
         <UAlert v-for="warning in captureWarnings" :key="warning" color="warning" variant="soft" :title="warning" />
         <UAlert v-if="error" color="error" variant="soft" :title="error" />
-        <UAlert v-if="subtitleError" color="warning" variant="soft" :title="subtitleError" />
-
-        <section v-if="recording && subtitleEnabled" class="space-y-2 rounded-lg bg-elevated p-3" aria-live="polite">
-          <div class="flex items-center gap-2 text-sm font-medium">
-            <span>{{ t.subtitles.liveSubtitles }}</span>
-            <UBadge v-if="subtitleListening" color="success" variant="subtle">{{ t.subtitles.listening }}</UBadge>
-          </div>
-          <p v-if="subtitleText" class="text-sm">{{ subtitleText }}</p>
-          <p v-for="(segment, index) in subtitleSegments.slice(-3)" :key="`${segment.start}-${index}`" class="text-sm text-muted">
-            {{ segment.text }}
-          </p>
-          <p v-if="!subtitleText && !subtitleSegments.length" class="text-sm text-muted">{{ t.subtitles.waitingForSpeech }}</p>
-        </section>
 
         <div class="flex flex-wrap gap-2">
           <UButton v-if="!recording && !resultBlob" :loading="starting || finishing" :disabled="Boolean(supportMessage) || uploading || starting || finishing" @click="startRecording">
@@ -621,12 +465,10 @@ onBeforeUnmount(() => {
           </UButton>
           <UButton v-if="recording" color="error" @click="stopRecording">{{ t.recording.stop }}</UButton>
           <UButton v-if="resultBlob" color="neutral" variant="outline" @click="downloadRecording">{{ t.recording.download }}</UButton>
-          <UButton v-if="resultBlob && user" :loading="uploading" @click="saveRecording">{{ t.recording.upload }}</UButton>
-          <UButton v-if="resultBlob && subtitleSegments.length" color="neutral" variant="outline" @click="exportSubtitles('srt')">{{ t.subtitles.exportSrt }}</UButton>
-          <UButton v-if="resultBlob && subtitleSegments.length" color="neutral" variant="outline" @click="exportSubtitles('vtt')">{{ t.subtitles.exportVtt }}</UButton>
+          <UButton v-if="resultBlob && (user || invitationToken)" :loading="uploading" @click="saveRecording">{{ invitationToken ? t.links.submit : t.recording.upload }}</UButton>
           <UButton v-if="resultBlob" color="neutral" variant="ghost" :disabled="uploading" @click="clearRecordingResult">{{ t.recording.startNewRecording }}</UButton>
         </div>
-        <p v-if="resultBlob && !user" class="text-sm text-muted">
+        <p v-if="resultBlob && !user && !invitationToken" class="text-sm text-muted">
           {{ t.guest.loginPrompt }} <NuxtLink to="/sign-in" class="text-primary underline">{{ t.auth.signIn }}</NuxtLink>
         </p>
       </div>
@@ -665,18 +507,7 @@ onBeforeUnmount(() => {
           variant="soft"
           :title="includeCamera ? t.recording.crossPageCameraHint : t.recording.cameraNotIncludedHint"
         />
-        <label class="flex items-center gap-2 text-sm">
-          <input v-model="subtitleEnabled" type="checkbox" :disabled="starting || recording || uploading">
-          {{ t.subtitles.enableSubtitles }}
-        </label>
-        <UFormField v-if="subtitleEnabled" :label="t.subtitles.subtitleLanguage">
-          <USelect v-model="subtitleLanguage" :items="[
-            { label: '简体中文', value: 'zh-CN' },
-            { label: 'English', value: 'en-US' }
-          ]" class="w-full" :disabled="recording" />
-        </UFormField>
-        <UAlert v-if="subtitleEnabled && !recognitionSupported" color="warning" variant="soft" :title="t.subtitles.speechNotSupported" />
-        <label v-if="user" class="flex items-center gap-2 text-sm">
+        <label v-if="user && !invitationToken" class="flex items-center gap-2 text-sm">
           <input v-model="isPublic" type="checkbox" :disabled="recording || Boolean(resultBlob)">
           {{ t.recording.publicVideo }}
         </label>

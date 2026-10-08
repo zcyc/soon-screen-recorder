@@ -11,14 +11,14 @@ export function isUnauthorizedError(cause: unknown) {
     && 'statusCode' in cause && cause.statusCode === 401
 }
 
-export function getApiBaseURL() {
-  const config = useRuntimeConfig()
+export function getApiBaseURL(config = useRuntimeConfig()) {
   const base = config.public.apiBase || (import.meta.dev ? 'http://localhost:8787' : '')
   if (!base) throw new Error('NUXT_PUBLIC_API_BASE must be configured for production')
   return String(base).replace(/\/$/, '')
 }
 
 export function useAuth() {
+  const config = useRuntimeConfig()
   const user = useState<AuthUser | null>('current-user', () => null)
   const accessToken = useState<string | null>('auth-token', () => null)
 
@@ -51,7 +51,7 @@ export function useAuth() {
     if (accessToken.value !== token) user.value = null
     accessToken.value = token
     try {
-      const restoredUser = await $fetch<AuthUser>(`${getApiBaseURL()}/api/auth/session`, {
+      const restoredUser = await $fetch<AuthUser>(`${getApiBaseURL(config)}/api/auth/session`, {
         headers: { Authorization: `Bearer ${token}` }
       })
       if (accessToken.value === token) user.value = restoredUser
@@ -63,7 +63,7 @@ export function useAuth() {
   }
 
   async function establishSession(endpoint: 'login' | 'register', account: string, password: string) {
-    const result = await $fetch<{ accessToken: string; user: AuthUser }>(`${getApiBaseURL()}/api/auth/${endpoint}`, {
+    const result = await $fetch<{ accessToken: string; user: AuthUser }>(`${getApiBaseURL(config)}/api/auth/${endpoint}`, {
       method: 'POST',
       body: { account, password }
     })

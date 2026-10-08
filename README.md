@@ -58,4 +58,31 @@ Migration `0003_configured_account_auth.sql` adds login throttling; `0004_databa
 
 ## Browser support
 
-The app builds for ES2020 and Safari 15. Screen recording requires a secure context and browser support for `getDisplayMedia`; camera and microphone access use `getUserMedia`. The recorder checks these APIs and `MediaRecorder.isTypeSupported`, chooses a supported WebM or MP4 format, and reports when the selected browser cannot capture. Speech subtitles use browser speech recognition when available. Screen sharing, speech recognition, and system-audio availability vary by browser and operating system. Local video uploads support files up to 5 GB; files larger than 64 MiB upload to R2 in multipart chunks.
+The app builds for ES2020 and Safari 15. Screen recording requires a secure context and browser support for `getDisplayMedia`; camera and microphone access use `getUserMedia`. The recorder checks these APIs and `MediaRecorder.isTypeSupported`, chooses a supported WebM or MP4 format, and reports when the selected browser cannot capture. System audio and microphone audio are mixed into one recording track. Screen sharing and system-audio availability vary by browser and operating system. Camera overlays use canvas composition; background tabs may reduce the frame rate because browsers throttle timers. Local video uploads support files up to 5 GB; files larger than 64 MiB upload to R2 in multipart chunks.
+
+## Recording, sharing and customer invitations
+
+- `/record` supports screen capture, camera-only capture and a camera overlay, with optional microphone/system audio, pause/resume, local preview/download and upload. Keep the recording tab open. Speech recognition, subtitle UI and SRT/VTT exports have been removed.
+- In **My Videos → Share links** (also available on an owner's video page), create independent secret links with optional start time, expiry and maximum opens. Local date/time inputs are converted to UTC before saving. Link tokens are stored as SHA-256 hashes and are only shown at creation. Each click on **Open video** consumes one open; previews/crawlers do not consume opens. Playback range requests and downloads reuse the resulting session for up to one hour, capped by the link's expiry. Revocation ends further playback/download requests. A lost open response or a page refresh followed by another open consumes another open.
+- Restricted links work for private videos without authentication. **Public videos still have a public `/share/:videoId` URL**; make a video private if it must only be accessible through restricted links. Existing downloaded/buffered media cannot be recalled.
+- `/invitations` lets a signed-in owner create or revoke a one-time customer recording request (default expiry: 7 days). `/invite/:token` allows a customer to record, preview and submit without signing in. Opening an invitation does not consume it; only a successful submission does. Concurrent submissions cannot create two recordings. Retrying the same submitted file returns the original receipt.
+- Guest upload requests use `X-Recording-Token` and can only address that invitation's staging prefix. On submission the Worker streams copies to owner-only R2 keys and saves a private video in the owner's library. Outstanding guest upload URLs cannot overwrite the submitted recording. Abandoned staging objects under `invitations/` and copies from uncertain database outcomes need storage reconciliation; successful submissions clean up staging objects.
+
+### Upgrade
+
+Apply `0005_shares_and_invitations.sql` before deploying the updated API/frontend. This migration adds share links, playback grants and recording invitations, and **drops `videos.subtitle_file_id`**. The subtitle field is also removed from API responses. Existing video rows and R2 video files are preserved. The migration does not delete former subtitle objects from R2. No remote migration or deployment is performed by the test commands below.
+
+### Verification
+
+Use Node.js 24 (the tests use `node:sqlite`), then run:
+
+```sh
+npm test
+npm run typecheck
+npm run build
+npm run build:api
+```
+
+The tests execute API handlers against an in-memory SQLite database and an R2 fixture, including all migrations, concurrent link opens, concurrent invitations, ownership, expiry/revocation, byte ranges and recorder lifecycle/audio composition with mocked media devices. They do not contact Cloudflare or exercise physical devices.
+
+For an isolated UI preview, run `node tests/preview-api.mjs` and `NUXT_PUBLIC_API_BASE=http://localhost:8790 npm run dev -- --host 127.0.0.1 --port 3010` in separate terminals, then open `http://127.0.0.1:3010`. The preview API uses disposable in-memory fixtures and accepts any test sign-in; never deploy it. Real camera/screen permissions, browser codecs and R2 multipart uploads should also be checked in a configured HTTPS staging environment.

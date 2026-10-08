@@ -1,4 +1,4 @@
-import { createError, readBody, type H3Event } from 'h3'
+import { createError, getRequestHeader, readBody, type H3Event } from 'h3'
 import { verifyAccessToken } from './auth'
 
 export interface VideoRow {
@@ -16,7 +16,6 @@ export interface VideoRow {
   is_publish: number
   thumbnail_url: string
   thumbnail_file_id: string | null
-  subtitle_file_id: string | null
 }
 
 export type WorkerEnv = Cloudflare.Env
@@ -83,7 +82,6 @@ export function mapVideo(row: VideoRow) {
     views: row.views,
     isPublic: Boolean(row.is_public),
     isPublish: Boolean(row.is_publish),
-    thumbnailUrl: row.thumbnail_url,
-    subtitleFileId: row.subtitle_file_id
+    thumbnailUrl: row.thumbnail_url
   }
 }

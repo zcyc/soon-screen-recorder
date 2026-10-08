@@ -3,6 +3,47 @@ import { recordingConfig } from './config'
 export type Locale = 'en' | 'zh';
 
 export interface Translations {
+  links: {
+    manageShares: string;
+    startsAt: string;
+    expiresAt: string;
+    maxOpens: string;
+    createShare: string;
+    copy: string;
+    copied: string;
+    revoke: string;
+    revoked: string;
+    opens: string;
+    unlimited: string;
+    publicWarning: string;
+    privateHint: string;
+    linkOnce: string;
+    openVideo: string;
+    openHint: string;
+    invalidLink: string;
+    playbackFailed: string;
+    invitations: string;
+    invitationTitle: string;
+    invitationExpiry: string;
+    createInvitation: string;
+    invitationHint: string;
+    recordingRequest: string;
+    submit: string;
+    submitted: string;
+    submitHint: string;
+    active: string;
+    expired: string;
+    used: string;
+    signIn: string;
+    noLinks: string;
+    status: string;
+    submittedVideo: string;
+    refresh: string;
+    failed: string;
+    titleRequired: string;
+    limitInvalid: string;
+    timeInvalid: string;
+  };
   // App name
   appName: string;
   // Navigation
@@ -148,28 +189,6 @@ export interface Translations {
     pictureInPictureFailed: string;
   };
   
-  // Subtitles
-  subtitles: {
-    enableSubtitles: string;
-    subtitleDescription: string;
-    needMicrophoneForSubtitles: string;
-    listeningForSpeech: string;
-    microphoneRequiredForSubtitles: string;
-    subtitleLanguage: string;
-    subtitleInfo: string;
-    liveSubtitles: string;
-    listening: string;
-    waitingForSpeech: string;
-    speechNotSupported: string;
-    microphonePermissionNeeded: string;
-    recognitionStartFailed: string;
-    noSubtitlesToExport: string;
-    subtitlesExported: string;
-    showSubtitles: string;
-    hideSubtitles: string;
-    exportSrt: string;
-    exportVtt: string;
-  };
   
   // Authentication
   auth: {
@@ -410,6 +429,47 @@ export interface Translations {
 
 export const translations: Record<Locale, Translations> = {
   en: {
+    links: {
+      "manageShares": "Share links",
+      "startsAt": "Available from (optional)",
+      "expiresAt": "Expires at (optional)",
+      "maxOpens": "Maximum opens (optional)",
+      "createShare": "Create share link",
+      "copy": "Copy link",
+      "copied": "Copied",
+      "revoke": "Revoke",
+      "revoked": "Revoked",
+      "opens": "Opens",
+      "unlimited": "Unlimited",
+      "publicWarning": "This video is public. The public URL remains accessible regardless of these link limits. Make the video private to restrict access.",
+      "privateHint": "These links allow access to a private video without signing in.",
+      "linkOnce": "Copy this link now. It will not be shown again.",
+      "openVideo": "Open video",
+      "openHint": "Opening the video uses one available open. Playback and downloads in this session do not use additional opens. Access lasts up to one hour, or until expiry or revocation.",
+      "invalidLink": "This link is unavailable, expired or has reached its limit.",
+      "playbackFailed": "Unable to play this video. Check browser format support or whether the link has expired.",
+      "invitations": "Recording invitations",
+      "invitationTitle": "Recording request",
+      "invitationExpiry": "Expires at (defaults to 7 days)",
+      "createInvitation": "Create one-time recording link",
+      "invitationHint": "Customers can record and submit without an account. A link accepts one successful submission. Recordings are private and saved to your library.",
+      "recordingRequest": "You are invited to record",
+      "submit": "Submit recording",
+      "submitted": "Recording submitted. Thank you!",
+      "submitHint": "Review your recording before submitting. You can submit only once.",
+      "active": "Active",
+      "expired": "Expired",
+      "used": "Submitted",
+      "signIn": "Sign in to manage recording invitations",
+      "noLinks": "No links yet",
+      "status": "Status",
+      "submittedVideo": "View submitted recording",
+      "refresh": "Refresh",
+      "failed": "Request failed. Please try again.",
+      "titleRequired": "Enter a recording request title.",
+      "limitInvalid": "Enter a whole number from 1 to 1000000.",
+      "timeInvalid": "Expiry must be in the future and after the start time."
+},
     appName: 'SOON',
     nav: {
       record: 'Record',
@@ -555,27 +615,6 @@ export const translations: Record<Locale, Translations> = {
       cameraPreview: 'Camera recording preview',
       pictureInPictureUnavailable: 'This browser does not expose a PiP action here. Try its native video controls; recording continues while this tab stays open.',
       pictureInPictureFailed: 'Could not open picture-in-picture. Try clicking the button again.',
-    },
-    subtitles: {
-      enableSubtitles: 'Enable Speech to Subtitles',
-      subtitleDescription: '',
-      needMicrophoneForSubtitles: 'Enable microphone to generate subtitles',
-      listeningForSpeech: 'Listening for speech',
-      microphoneRequiredForSubtitles: 'Please enable microphone to use subtitle feature',
-      subtitleLanguage: 'Subtitle Language',
-      subtitleInfo: 'Subtitles will be generated in real-time during recording and can be exported afterwards.',
-      liveSubtitles: 'Live Subtitles',
-      listening: 'Listening',
-      waitingForSpeech: 'Waiting for speech input...',
-      speechNotSupported: 'Browser does not support speech recognition',
-      microphonePermissionNeeded: 'Microphone permission needed to generate subtitles',
-      recognitionStartFailed: 'Failed to start speech recognition',
-      noSubtitlesToExport: 'No subtitles to export',
-      subtitlesExported: 'Subtitles exported successfully',
-      showSubtitles: 'Show Subtitles',
-      hideSubtitles: 'Hide Subtitles',
-      exportSrt: 'Export SRT',
-      exportVtt: 'Export VTT',
     },
     auth: {
       account: 'Account',
@@ -791,6 +830,47 @@ export const translations: Record<Locale, Translations> = {
 
   },
   zh: {
+    links: {
+      "manageShares": "分享链接",
+      "startsAt": "生效时间（可选）",
+      "expiresAt": "到期时间（可选）",
+      "maxOpens": "最多打开次数（可选）",
+      "createShare": "创建分享链接",
+      "copy": "复制链接",
+      "copied": "已复制",
+      "revoke": "撤销",
+      "revoked": "已撤销",
+      "opens": "已打开",
+      "unlimited": "不限",
+      "publicWarning": "此视频已公开，公开地址仍可访问，不受这些链接限制。需要限制访问时，请先将视频设为私有。",
+      "privateHint": "这些链接允许访客免登录查看私有视频。",
+      "linkOnce": "请立即复制链接，关闭后无法再次查看。",
+      "openVideo": "打开视频",
+      "openHint": "点击打开消耗一次次数，本次播放与下载不重复计数。访问权限最多持续一小时，到期或撤销后失效。",
+      "invalidLink": "链接尚未生效、已到期、已撤销或打开次数已用完。",
+      "playbackFailed": "无法播放视频，请检查浏览器格式支持或链接是否已失效。",
+      "invitations": "邀请录制",
+      "invitationTitle": "录制请求标题",
+      "invitationExpiry": "到期时间（默认 7 天）",
+      "createInvitation": "创建一次性录制链接",
+      "invitationHint": "客户无需账号即可录制并提交。每个链接仅接受一次成功提交，录屏以私有视频保存到你的列表。",
+      "recordingRequest": "邀请你提交录屏",
+      "submit": "提交录屏",
+      "submitted": "录屏已提交，谢谢！",
+      "submitHint": "提交前请预览录屏，确认后提交；每个链接只能成功提交一次。",
+      "active": "可使用",
+      "expired": "已到期",
+      "used": "已提交",
+      "signIn": "登录后管理录制邀请",
+      "noLinks": "暂无链接",
+      "status": "状态",
+      "submittedVideo": "查看客户录屏",
+      "refresh": "刷新",
+      "failed": "请求失败，请重试。",
+      "titleRequired": "请填写录制请求标题。",
+      "limitInvalid": "请输入 1 到 1000000 之间的整数。",
+      "timeInvalid": "到期时间须晚于当前时间和生效时间。"
+},
     appName: 'SOON',
     nav: {
       record: '录制',
@@ -936,27 +1016,6 @@ export const translations: Record<Locale, Translations> = {
       cameraPreview: '摄像头录制预览',
       pictureInPictureUnavailable: '当前浏览器未提供画中画按钮，可尝试视频控件中的原生入口；保持此标签页打开时录制会继续。',
       pictureInPictureFailed: '无法打开画中画，请重新点击按钮。',
-    },
-    subtitles: {
-      enableSubtitles: '开启语音转字幕',
-      subtitleDescription: '',
-      needMicrophoneForSubtitles: '需要开启麦克风才能生成字幕',
-      listeningForSpeech: '正在监听语音',
-      microphoneRequiredForSubtitles: '请先开启麦克风才能使用字幕功能',
-      subtitleLanguage: '字幕语言',
-      subtitleInfo: '字幕将在录制时实时生成，并可在录制结束后导出。',
-      liveSubtitles: '实时字幕',
-      listening: '监听中',
-      waitingForSpeech: '等待语音输入...',
-      speechNotSupported: '浏览器不支持语音识别功能',
-      microphonePermissionNeeded: '需要麦克风权限才能生成字幕',
-      recognitionStartFailed: '语音识别启动失败',
-      noSubtitlesToExport: '没有字幕可以导出',
-      subtitlesExported: '字幕导出成功',
-      showSubtitles: '显示字幕',
-      hideSubtitles: '隐藏字幕',
-      exportSrt: '导出 SRT',
-      exportVtt: '导出 VTT',
     },
     auth: {
       account: '账号',

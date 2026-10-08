@@ -21,6 +21,7 @@ const search = ref('')
 const loading = ref(props.publicOnly ? publicResult.pending.value : true)
 const error = ref(props.publicOnly ? publicResult.error.value?.message || '' : '')
 const pendingId = ref<string | null>(null)
+const sharingId = ref<string | null>(null)
 
 const filteredVideos = computed(() => {
   const query = search.value.trim().toLowerCase()
@@ -93,16 +94,6 @@ async function deleteVideo(video: Video) {
   }
 }
 
-async function copyShareLink(video: Video) {
-  const url = `${window.location.origin}/share/${video.id}`
-  try {
-    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(url)
-    else window.prompt(t.value.recording.copyShareLink, url)
-  } catch {
-    window.prompt(t.value.recording.copyShareLink, url)
-  }
-}
-
 onMounted(() => {
   if (!props.publicOnly) void loadVideos()
 })
@@ -157,13 +148,14 @@ onMounted(() => {
           <UButton size="sm" color="neutral" variant="outline" :loading="pendingId === video.id" @click="toggleDiscovery(video)">
             {{ video.isPublish ? t.publish.removeFromDiscovery : t.publish.publishToDiscovery }}
           </UButton>
-          <UButton size="sm" color="neutral" variant="outline" @click="copyShareLink(video)">
-            {{ t.recording.copyShareLink }}
+          <UButton size="sm" color="neutral" variant="outline" @click="sharingId = sharingId === video.id ? null : video.id">
+            {{ t.links.manageShares }}
           </UButton>
           <UButton size="sm" color="error" variant="soft" :loading="pendingId === video.id" @click="deleteVideo(video)">
             {{ t.videos.delete }}
           </UButton>
         </div>
+        <ShareLinkManager v-if="sharingId === video.id" class="mt-4" :video-id="video.id" :is-public="video.isPublic" />
       </UCard>
     </div>
   </section>

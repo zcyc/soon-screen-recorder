@@ -185,6 +185,7 @@ useSeoMeta({ title: () => video.value?.title || t.value.share.loading })
           {{ reaction.emoji }} {{ reactions.find(item => item.emoji === reaction.emoji)?.count || 0 }}
         </UButton>
       </div>
+      <ShareLinkManager v-if="user?.id === video.userId" :video-id="video.id" :is-public="video.isPublic" />
       <UCard>
         <div class="flex flex-col justify-between gap-4 sm:flex-row sm:items-start">
           <div class="min-w-0">
@@ -192,7 +193,7 @@ useSeoMeta({ title: () => video.value?.title || t.value.share.loading })
             <p class="mt-2 text-sm text-muted">{{ video.userName }} · {{ video.views }} {{ t.share.views }} · {{ formatDuration(video.duration) }}</p>
           </div>
           <div class="flex shrink-0 flex-wrap gap-2">
-            <UButton color="neutral" variant="outline" @click="shareVideo">{{ t.recording.shareVideo }}</UButton>
+            <UButton v-if="video.isPublic" color="neutral" variant="outline" @click="shareVideo">{{ t.recording.shareVideo }}</UButton>
             <UButton :loading="downloadBusy" @click="downloadVideo">{{ t.share.download }}</UButton>
           </div>
         </div>

@@ -12,7 +12,6 @@ export interface Video {
   isPublic: boolean
   isPublish: boolean
   thumbnailUrl: string
-  subtitleFileId: string | null
 }
 
 export function formatDuration(duration: number): string {

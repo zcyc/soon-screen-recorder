@@ -1,12 +1,13 @@
+import { getUploadPrincipal } from '../../../utils/invitations'
 import { CreateMultipartUploadCommand } from '@aws-sdk/client-s3'
 import { defineEventHandler, createError } from 'h3'
-import { getCurrentUser, getEnv, readObjectBody } from '../../../utils/cloudflare'
+import { getEnv, readObjectBody } from '../../../utils/cloudflare'
 import { getR2Client } from '../../../utils/r2'
 
 const MAX_FILE_SIZE = 5 * 1024 * 1024 * 1024
 
 export default defineEventHandler(async (event) => {
-  const user = await getCurrentUser(event)
+  const user = await getUploadPrincipal(event)
   const env = getEnv(event)
   const body = await readObjectBody(event)
   const contentType = typeof body.contentType === 'string' ? body.contentType : ''

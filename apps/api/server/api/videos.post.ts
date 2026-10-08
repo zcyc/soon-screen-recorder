@@ -1,9 +1,11 @@
+import { getUploadPrincipal } from '../utils/invitations'
+import { submitInvitation } from '../utils/submit-invitation'
 import { defineEventHandler, createError } from 'h3'
-import { getCurrentUser, getEnv, readObjectBody, type VideoRow } from '../utils/cloudflare'
+import { getEnv, readObjectBody, type VideoRow } from '../utils/cloudflare'
 import { mapVideoForClient } from '../utils/videos'
 
 export default defineEventHandler(async (event) => {
-  const user = await getCurrentUser(event)
+  const user = await getUploadPrincipal(event, true)
   const env = getEnv(event)
   const body = await readObjectBody(event)
   const title = typeof body.title === 'string' ? body.title.trim() : ''
@@ -19,6 +21,10 @@ export default defineEventHandler(async (event) => {
   ) {
     throw createError({ statusCode: 400, statusMessage: 'Video details are invalid' })
   }
+  if (user.invitation?.used_at) {
+    if (user.invitation.submitted_file_id !== fileId) throw createError({ statusCode: 410, statusMessage: 'Invitation is already used' })
+    return { video: { id: user.invitation.video_id, title } }
+  }
   const video = await env.MEDIA.head(fileId)
   if (!video || video.size <= 0 || video.size > 5 * 1024 * 1024 * 1024 || !video.httpMetadata?.contentType?.startsWith('video/')) {
     throw createError({ statusCode: 400, statusMessage: 'Uploaded video was not found' })
@@ -32,6 +38,8 @@ export default defineEventHandler(async (event) => {
       throw createError({ statusCode: 400, statusMessage: 'Uploaded thumbnail is invalid' })
     }
   }
+
+  if (user.invitation) return submitInvitation(env, user.invitation, { fileId, title, quality, duration, thumbnailFileId })
 
   const id = crypto.randomUUID()
   const userName = user.name.slice(0, 100)
